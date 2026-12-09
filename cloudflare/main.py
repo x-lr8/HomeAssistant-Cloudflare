@@ -34,9 +34,11 @@ BASE = "https://api.cloudflare.com/client/v4"
 STOP = threading.Event()
 
 def validate_ttl(record):
+    if record.get("proxied", False):
+        return 1
     ttl = record.get("ttl", 60)
     if ttl not in (0, 1) and not 60 <= ttl <= 86400:
-        raise ValueError("TTL must be 0 or 1 (automatic), or 60–86400 seconds")
+        raise ValueError(f"Invalid TTL for {record.get('hostname', 'unknown')} {record.get('type', 'record')}: use 0 or 1 (automatic), or 60–86400 seconds")
     return ttl
 
 def secure_copy(source, target, mode):
@@ -75,9 +77,13 @@ class Cloudflare:
             data = response.json()
         except ValueError:
             raise CloudflareError(f"Cloudflare HTTP {response.status_code}") from None
+        if not isinstance(data, dict):
+            raise CloudflareError(f"Malformed Cloudflare response (HTTP {response.status_code})")
         if not response.ok or not data.get("success"):
-            codes = [str(e["code"]) for e in data.get("errors", []) if isinstance(e, dict) and isinstance(e.get("code"), int)]
+            codes = [str(e["code"]) for e in (data.get("errors") or []) if isinstance(e, dict) and isinstance(e.get("code"), int)]
             raise CloudflareError("Cloudflare HTTP %s; error codes: %s" % (response.status_code, ", ".join(codes) or "unknown"))
+        if "result" not in data:
+            raise CloudflareError("Cloudflare response missing result")
         return data["result"]
 
     def update(self, record, ip):
@@ -176,10 +182,12 @@ def certificate(options):
                 deadline = time.monotonic() + 900
                 while proc.poll() is None:
                     if STOP.wait(0.25):
+                        LOG.info("Stopping Certbot; allowing up to 30 seconds for cleanup")
                         proc.terminate()
                         try:
-                            proc.wait(timeout=5)
+                            proc.wait(timeout=30)
                         except subprocess.TimeoutExpired:
+                            LOG.warning("Certbot cleanup grace expired; forcing termination")
                             proc.kill()
                             proc.wait()
                         reader.join(timeout=5)
@@ -188,6 +196,7 @@ def certificate(options):
                         raise subprocess.TimeoutExpired(cmd, 900)
                 code = proc.returncode
             except subprocess.TimeoutExpired:
+                LOG.error("Certbot exceeded 900-second timeout")
                 proc.kill()
                 proc.wait()
                 reader.join()
@@ -195,6 +204,7 @@ def certificate(options):
             reader.join()
             console.debug("Certbot exit status: %d; elapsed: %.2f seconds", code, time.monotonic() - started)
             if code:
+                LOG.error("Certbot exited with code %d after %.2f seconds", code, time.monotonic() - started)
                 raise subprocess.CalledProcessError(code, cmd)
         source = root / "config/live/homeassistant"
         for name in ("fullchain.pem", "privkey.pem"):
@@ -203,6 +213,9 @@ def certificate(options):
                 raise ValueError("Certificate output missing or empty")
             console.debug("Verified %s exists and is nonempty (%d bytes)", name, path.stat().st_size)
         console.info("Certificate check completed successfully")
+    except InterruptedError:
+        console.info("Certificate check interrupted by shutdown")
+        raise
     except Exception as exc:
         console.error("Certificate check failed (%s)", type(exc).__name__)
         raise
@@ -222,6 +235,28 @@ def certificate(options):
     for name in ("fullchain.pem", "privkey.pem"):
         secure_copy(source / name, target / name, 0o600 if name == "privkey.pem" else 0o644)
     LOG.info("Certificate files available in %s", target)
+
+def run_acme_loop(options, publish_acme):
+    while not STOP.is_set():
+        try:
+            dashboard.set_acme("checking")
+            certificate(options)
+            if STOP.is_set():
+                return
+            dashboard.set_acme("success")
+            publish_acme("success")
+            dashboard.acme_event.wait(86400)
+        except InterruptedError:
+            if STOP.is_set():
+                return
+            raise
+        except Exception as exc:
+            if STOP.is_set():
+                return
+            LOG.error("Certificate operation failed (%s)", type(exc).__name__)
+            dashboard.set_acme("failed")
+            publish_acme("failed")
+            dashboard.acme_event.wait(3600)
 
 def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -258,40 +293,35 @@ def main():
             last_success[key] = checked
         publisher.record(record, ip, status, checked, last_success.get(key))
     LOG.info("Runtime: %s", dashboard.runtime())
-    def acme_loop():
+    worker = None
+    try:
+        if options["acme_enabled"]:
+            worker = threading.Thread(target=run_acme_loop, args=(options, publish_acme))
+            worker.start()
         while not STOP.is_set():
-            try:
-                dashboard.set_acme('checking')
-                certificate(options)
-                dashboard.set_acme('success')
-                publish_acme('success')
-                dashboard.acme_event.wait(86400)
-            except Exception as exc:
-                LOG.error("Certificate operation failed (%s)", type(exc).__name__)
-                dashboard.set_acme('failed')
-                publish_acme('failed')
-                dashboard.acme_event.wait(3600)
-    if options["acme_enabled"]:
-        threading.Thread(target=acme_loop).start()
-    while not STOP.is_set():
-        if options["ddns_enabled"]:
-            ips = {}
-            for record in options["records"]:
-                if STOP.is_set():
-                    break
-                try:
-                    kind = record["type"]
-                    if kind not in ips:
-                        ips[kind] = public_ip(kind)
-                    changed = client.update(record, ips[kind])
-                    dashboard.set_record(record, ips[kind], "updated" if changed else "unchanged")
-                    LOG.info("%s %s", record["hostname"], "updated" if changed else "unchanged")
-                    publish_record(record, ips[kind], "updated" if changed else "unchanged")
-                except Exception as exc:
-                    dashboard.set_record(record, None, "failed")
-                    publish_record(record, None, "failed")
-                    LOG.error("DNS update failed for %s: %s", record["hostname"], str(exc) if isinstance(exc, (ValueError, CloudflareError)) else type(exc).__name__)
-        dashboard.dns_event.wait(max(60, options["interval"]))
+            if options["ddns_enabled"]:
+                ips = {}
+                for record in options["records"]:
+                    if STOP.is_set():
+                        break
+                    try:
+                        kind = record["type"]
+                        if kind not in ips:
+                            ips[kind] = public_ip(kind)
+                        changed = client.update(record, ips[kind])
+                        dashboard.set_record(record, ips[kind], "updated" if changed else "unchanged")
+                        LOG.info("%s %s", record["hostname"], "updated" if changed else "unchanged")
+                        publish_record(record, ips[kind], "updated" if changed else "unchanged")
+                    except Exception as exc:
+                        dashboard.set_record(record, None, "failed")
+                        publish_record(record, None, "failed")
+                        LOG.error("DNS update failed for %s: %s", record["hostname"], str(exc) if isinstance(exc, (ValueError, CloudflareError)) else type(exc).__name__)
+            dashboard.dns_event.wait(max(60, options["interval"]))
+    finally:
+        shutdown()
+        if worker is not None:
+            worker.join()
+
 
 if __name__ == "__main__":
     main()

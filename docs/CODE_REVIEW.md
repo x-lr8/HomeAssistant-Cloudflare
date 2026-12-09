@@ -23,3 +23,7 @@ User-supplied review reported 13 passing tests. Findings are tracked here; live 
 - Verify automatic renewal, WAN IP changes and notifications; repeat independent review.
 
 Public examples must use example.com, ha.example.com and documentation IP ranges. Never commit real network identifiers or secrets.
+
+## 0.4.2 follow-up review
+
+Reviewer reported 17 passing tests for 0.4.1. Implemented quiet intentional shutdown, main-loop cleanup, 30-second Certbot grace, exit-code diagnostics, proxied TTL handling, manifest-derived version and gitignore. Staging cleanup and full mocked certificate export tests remain pending. Supervisor stop timeout may limit cleanup grace. Raw logging remains disabled.

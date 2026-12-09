@@ -34,6 +34,15 @@ records = {}
 acme = {}
 nonce = secrets.token_urlsafe(32)
 
+def app_version():
+    # The image copies the add-on manifest at build time.
+    manifest = Path(__file__).with_name("config.yaml")
+    try:
+        match = re.search(r'^version:\s*["\']?([0-9][0-9A-Za-z.+-]*)', manifest.read_text(), re.M)
+        return match.group(1) if match else "unknown"
+    except OSError:
+        return "unknown"
+
 def runtime():
     result = {"Python": platform.python_version(), "OpenSSL": ssl.OPENSSL_VERSION}
     for package in ("certbot", "acme", "cryptography", "certbot-dns-cloudflare"):
@@ -159,7 +168,7 @@ def start(options):
                 self.reply(Path("/app/dashboard.js").read_bytes(), "application/javascript; charset=utf-8")
             elif self.path == "/status":
                 with lock:
-                    data = {"version": "0.4.1", "mode": mode, "ddns_enabled": options["ddns_enabled"],
+                    data = {"version": app_version(), "mode": mode, "ddns_enabled": options["ddns_enabled"],
                             "acme_enabled": options["acme_enabled"], "records": list(records.values()),
                             "acme": dict(acme), "nonce": nonce}
                 data.update(certificate=certificate_info(mode), runtime=runtime(),

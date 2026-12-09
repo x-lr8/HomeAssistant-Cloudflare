@@ -1,3 +1,7 @@
+# 0.4.2
+
+Avoid false shutdown alerts, stop and join ACME worker on main-loop exit, allow 30 seconds for Certbot cleanup, log exit codes, improve TTL validation, derive dashboard version from manifest, and add lifecycle regression tests.
+
 # 0.4.1
 
 Secure key and credential permissions, sanitize console output, improve shutdown and manual check synchronization, validate TTL at startup, report Cloudflare error codes and verify certificate/key matching before export.
