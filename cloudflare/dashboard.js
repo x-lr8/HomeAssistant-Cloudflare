@@ -18,13 +18,15 @@ function renderStatus(){
  fields(c,[['Expires',v.expires?local(v.expires):'—'],['Algorithm',v.algorithm==='ECDSA secp384r1'?'ECDSA P-384':v.algorithm],['Key size',v.bits?v.bits+' bits':'—'],['Last checked',local(a.checked)],['Check status',a.status||'Waiting']]);
  el('dns').disabled=!state.ddns_enabled;el('acme').disabled=!state.acme_enabled;
 }
+const logKey=()=>tab==='acme_log'&&el('detail').value==='detailed'?'acme_detailed':tab;
 function renderLog(){
+ el('detailcontrols').hidden=tab!=='acme_log';
  const isSystem=tab==='runtime';el('log').hidden=isSystem;el('system').hidden=!isSystem;el('followlabel').hidden=isSystem;el('wraplabel').hidden=isSystem;
  el('logtitle').textContent={application_log:'Application log',acme_log:"Let's Encrypt log",runtime:'System information'}[tab];
  document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===tab)));
  if(isSystem){el('system').replaceChildren();fields(el('system'),Object.entries(state.runtime||{}));return;}
  const log=el('log'),old=log.scrollTop,left=log.scrollLeft;log.replaceChildren();
- for(const line of (state[tab]||'No log available yet.').split('\n')){
+ for(const line of (state[logKey()]||'No log available yet.').split('\n')){
   const match=line.match(/^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:[,.]\d+)?)(?:\s+|:)(DEBUG|INFO|WARNING|WARN|ERROR|CRITICAL)(?:\s+|:)(.*)$/);
   const entry=node('span','','log-entry');
   if(match){
@@ -38,12 +40,13 @@ function renderLog(){
  }
  log.scrollTop=el('follow').checked?log.scrollHeight:old;log.scrollLeft=left;
 }
-async function refresh(force=false){if(busy)return;busy=true;try{const r=await fetch('./status',{cache:'no-store'});if(!r.ok)throw Error(r.status);const next=await r.json();if(paused&&!force){next.application_log=state.application_log;next.acme_log=state.acme_log;}state=next;renderStatus();if(!paused||force||tab==='runtime')renderLog();el('refreshstate').textContent=paused?'Logs paused':'Auto refresh · 5s';}catch(e){el('message').textContent='Status unavailable: '+e;}finally{busy=false;}}
+async function refresh(force=false){if(busy)return;busy=true;try{const r=await fetch('./status',{cache:'no-store'});if(!r.ok)throw Error(r.status);const next=await r.json();if(paused&&!force){next.application_log=state.application_log;next.acme_log=state.acme_log;next.acme_detailed=state.acme_detailed;}state=next;renderStatus();if(!paused||force||tab==='runtime')renderLog();el('refreshstate').textContent=paused?'Logs paused':'Auto refresh · 5s';}catch(e){el('message').textContent='Status unavailable: '+e;}finally{busy=false;}}
 async function check(path,button){button.disabled=true;el('message').textContent='Submitting check…';try{const r=await fetch('./'+path,{method:'POST',headers:{'X-Check-Token':state.nonce}});el('message').textContent=r.ok?'Check queued. Watch status for results.':'Check unavailable';}catch(e){el('message').textContent='Request failed';}finally{button.disabled=false;}}
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;renderLog();});
 el('dns').onclick=()=>check('dns-check',el('dns'));el('acme').onclick=()=>check('acme-check',el('acme'));
 el('pause').onclick=()=>{paused=!paused;el('pause').textContent=paused?'Resume':'Pause';el('refreshstate').textContent=paused?'Logs paused':'Auto refresh · 5s';if(!paused)refresh(true);};
 el('refresh').onclick=()=>refresh(true);
-el('copy').onclick=async()=>{try{await navigator.clipboard.writeText(typeof state[tab]==='string'?state[tab]:JSON.stringify(state[tab],null,2));el('message').textContent='Copied';}catch(e){el('message').textContent='Clipboard unavailable; select and copy the text manually.';}};
+el('copy').onclick=async()=>{try{await navigator.clipboard.writeText(typeof state[logKey()]==='string'?state[logKey()]:JSON.stringify(state[logKey()],null,2));el('message').textContent='Copied';}catch(e){el('message').textContent='Clipboard unavailable; select and copy the text manually.';}};
 el('wrap').onchange=()=>{el('log').classList.toggle('wrap',el('wrap').checked);};
+el('detail').onchange=renderLog;
 refresh();setInterval(refresh,5000);

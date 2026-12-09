@@ -2,6 +2,7 @@
 import hmac
 import json
 import os
+import re
 import platform
 import secrets
 import ssl
@@ -72,6 +73,50 @@ def tail(path, token):
     except OSError:
         return "No log available yet."
 
+def safe_console_line(line, token):
+    # Never expose arbitrary HTTP payloads, headers or exception dumps.
+    if token:
+        line = line.replace(token, "[REDACTED]")
+    line = line.strip()
+    http = re.fullmatch(r'HTTP Request: (GET|POST|PUT|PATCH|DELETE) https://api\.cloudflare\.com/client/v4/([^ ?"]+)(?:\?[^ "]*)? "HTTP/[\d.]+ (\d{3})[^"]*"', line)
+    if http:
+        method, path, status = http.groups()
+        endpoint = "DNS records" if re.fullmatch(r"zones/[a-fA-F0-9]+/dns_records(?:/[a-fA-F0-9]+)?", path) else "zones" if path == "zones" else "API endpoint"
+        return "DEBUG", f"Cloudflare API: {method} {endpoint} — HTTP {status}"
+    if re.search(r"authorization|bearer|token|payload|secret|jws|password|-----BEGIN", line, re.I):
+        return None
+    patterns = (
+        r"Successfully received certificate\.",
+        r"Account registered\.",
+        r"Requesting a certificate for [a-zA-Z0-9.*,-]+(?: [a-zA-Z0-9.*,-]+)*",
+        r"Waiting \d+ seconds for DNS changes to propagate",
+        r"Certificate not yet due for renewal(?:; no action taken\.)?",
+        r"Keeping the existing certificate",
+        r"This certificate expires on \d{4}-\d{2}-\d{2}\.",
+        r"Plugins selected: Authenticator dns-cloudflare, Installer None",
+        r"Performing the following challenges:",
+        r"Cleaning up challenges",
+        r"Waiting for verification\.\.\.",
+    )
+    if any(re.fullmatch(p, line) for p in patterns):
+        return "INFO", line
+    if line.startswith("dns-01 challenge for "):
+        return "DEBUG", "Performing DNS-01 challenge"
+    if line.startswith("Non-standard path(s)"):
+        return "WARNING", "Non-standard Certbot paths; application manages renewal scheduling."
+    if line.startswith(("Some challenges have failed", "Certbot failed to authenticate", "An unexpected error occurred")):
+        return "ERROR", "Certbot reported a certificate or challenge failure; inspect native logs locally."
+    return None
+
+def console_tail(root, token, detailed=False):
+    path = root / "logs" / "console.log"
+    if not path.exists():
+        return tail(root / "logs" / "letsencrypt.log", token)
+    content = tail(path, token)
+    if detailed:
+        return content
+    return "\n".join(line for line in content.splitlines() if not re.match(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d+ DEBUG ", line))
+
 def start(options):
     mode = "staging" if options["staging"] else "production"
     class Handler(BaseHTTPRequestHandler):
@@ -99,12 +144,13 @@ def start(options):
                 self.reply(Path("/app/dashboard.js").read_bytes(), "application/javascript; charset=utf-8")
             elif self.path == "/status":
                 with lock:
-                    data = {"version": "0.3.6", "mode": mode, "ddns_enabled": options["ddns_enabled"],
+                    data = {"version": "0.3.7", "mode": mode, "ddns_enabled": options["ddns_enabled"],
                             "acme_enabled": options["acme_enabled"], "records": list(records.values()),
                             "acme": dict(acme), "nonce": nonce}
                 data.update(certificate=certificate_info(mode), runtime=runtime(),
                             application_log=tail("/data/application.log", options["api_token"]),
-                            acme_log=tail(Path("/data/acme") / mode / "logs/letsencrypt.log", options["api_token"]))
+                            acme_log=console_tail(Path("/data/acme") / mode, options["api_token"]),
+                            acme_detailed=console_tail(Path("/data/acme") / mode, options["api_token"], True))
                 self.reply(json.dumps(data).encode())
             else:
                 self.reply(b"Not found", "text/plain", 404)
@@ -133,4 +179,4 @@ HTML = """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewp
 <header><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#f48120" d="M12 33a9 9 0 0 1-1-18 13 13 0 0 1 25 3 8 8 0 0 1 0 16H12z"/><path fill="none" stroke="white" stroke-width="3" d="M18 25l5 5 10-11"/></svg><div><h1>Cloudflare DDNS &amp; ACME</h1><p id="summary" class="muted">Loading...</p></div><span id="mode" class="pill"></span></header>
 <div class="grid"><section><div class="heading"><h2>Dynamic DNS</h2><button class="primary" id="dns" disabled>Check now</button></div><div id="records">Waiting for status...</div></section>
 <section><div class="heading"><h2>SSL certificate</h2><button class="primary" id="acme" disabled>Check renewal</button></div><div id="cert">Waiting for status...</div><p id="staging" class="warn" hidden>Staging certificates are not publicly trusted.</p></section></div>
-<p id="message" role="status"></p><section><h2>Diagnostics</h2><div class="controls" role="tablist"><button role="tab" data-tab="application_log" aria-selected="true">Application</button><button role="tab" data-tab="acme_log" aria-selected="false">Let's Encrypt</button><button role="tab" data-tab="runtime" aria-selected="false">System</button></div><div class="heading"><h3 id="logtitle">Application log</h3><span id="refreshstate" class="muted">Auto refresh</span></div><div class="controls"><button id="pause">Pause</button><button id="refresh">Refresh</button><button id="copy">Copy</button><label id="followlabel"><input type="checkbox" id="follow" checked> Follow latest</label><label id="wraplabel"><input type="checkbox" id="wrap"> Word wrap</label></div><pre id="log" tabindex="0" aria-label="Scrollable log output"></pre><div id="system" hidden></div></section><script src="./dashboard.js" defer></script></html>"""
+<p id="message" role="status"></p><section><h2>Diagnostics</h2><div class="controls" role="tablist"><button role="tab" data-tab="application_log" aria-selected="true">Application</button><button role="tab" data-tab="acme_log" aria-selected="false">Let's Encrypt</button><button role="tab" data-tab="runtime" aria-selected="false">System</button></div><div class="heading"><h3 id="logtitle">Application log</h3><span id="refreshstate" class="muted">Auto refresh</span></div><div class="controls" id="detailcontrols" hidden><label for="detail">Log detail</label><select id="detail"><option value="standard">Standard</option><option value="detailed">Detailed</option></select></div><div class="controls"><button id="pause">Pause</button><button id="refresh">Refresh</button><button id="copy">Copy</button><label id="followlabel"><input type="checkbox" id="follow" checked> Follow latest</label><label id="wraplabel"><input type="checkbox" id="wrap"> Word wrap</label></div><pre id="log" tabindex="0" aria-label="Scrollable log output"></pre><div id="system" hidden></div></section><script src="./dashboard.js" defer></script></html>"""

@@ -113,7 +113,45 @@ def certificate(options):
         cmd.extend(["-d", domain])
     if options.get("acme_verbose", False):
         cmd.append("--verbose")
-    subprocess.run(cmd, check=True, timeout=900)
+    # Capture console output without exposing raw debug payloads in ingress.
+    (root / "logs").mkdir(parents=True, exist_ok=True)
+    console = logging.getLogger("acme.console")
+    console.setLevel(logging.DEBUG)
+    console.propagate = False
+    output = RotatingFileHandler(root / "logs/console.log", maxBytes=1048576, backupCount=3)
+    output.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    console.addHandler(output)
+    try:
+        console.info("Starting %s certificate check", mode)
+        # A reader thread drains output while the main thread enforces the timeout.
+        with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, errors="replace", bufsize=1) as proc:
+            def drain():
+                for line in proc.stdout:
+                    print(line, end="", flush=True)
+                    safe = dashboard.safe_console_line(line, options["api_token"])
+                    if safe:
+                        level, message = safe
+                        console.log(getattr(logging, level), message)
+            reader = threading.Thread(target=drain, daemon=True)
+            reader.start()
+            try:
+                code = proc.wait(timeout=900)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+                reader.join()
+                raise
+            reader.join()
+            if code:
+                raise subprocess.CalledProcessError(code, cmd)
+        console.info("Certificate check completed successfully")
+    except Exception as exc:
+        console.error("Certificate check failed (%s)", type(exc).__name__)
+        raise
+    finally:
+        console.removeHandler(output)
+        output.close()
     source = root / "config/live/homeassistant"
     # Never overwrite production files with untrusted staging certificates.
     target = Path("/ssl/cloudflare") / mode

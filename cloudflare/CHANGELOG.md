@@ -1,3 +1,7 @@
+# 0.3.7
+
+Capture sanitized Certbot console events in rotating per-environment logs. Add Standard and Detailed views with Cloudflare API method, endpoint category and response status. Preserve native console output and existing log controls.
+
 # 0.3.6
 
 Add visual separation between timestamped log entries in both wrapping modes. Raw copied logs remain unchanged.
