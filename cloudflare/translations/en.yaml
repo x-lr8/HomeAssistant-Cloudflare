@@ -1,0 +1,35 @@
+configuration:
+  api_token:
+    name: Cloudflare API token
+    description: Zone-scoped DNS Edit and Zone Read token.
+  ddns_enabled:
+    name: Enable Dynamic DNS
+  interval:
+    name: IP check interval (seconds)
+  records:
+    name: DNS records
+    description: Add A or AAAA records. Short hostnames, full names and @ are accepted. TTL defaults to 60 seconds; 0 means automatic.
+    fields:
+      zone:
+        name: DNS zone
+      hostname:
+        name: Hostname
+      type:
+        name: Record type (A or AAAA)
+      proxied:
+        name: Enable Cloudflare proxy
+      ttl:
+        name: DNS cache lifetime (seconds)
+  acme_enabled:
+    name: Enable Let's Encrypt
+  email:
+    name: ACME account email
+  domains:
+    name: Certificate domain names
+  staging:
+    name: Use Let's Encrypt staging
+  key_algorithm:
+    name: Certificate key algorithm
+    description: ECDSA P-384 or RSA 3072.
+  acme_verbose:
+    name: Detailed certificate logging

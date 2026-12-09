@@ -6,6 +6,8 @@ from pathlib import Path
 import shutil
 import subprocess
 import time
+import threading
+from logging.handlers import RotatingFileHandler
 import requests
 
 LOG = logging.getLogger("cloudflare")
@@ -35,7 +37,11 @@ class Cloudflare:
 
     def update(self, record, ip):
         zone = record["zone"].lower().rstrip(".")
-        name = record["hostname"].lower().rstrip(".")
+        name = record["hostname"].strip().lower().rstrip(".")
+        if name == "@":
+            name = zone
+        elif "." not in name and name:
+            name += "." + zone
         if name != zone and not name.endswith("." + zone):
             raise ValueError("Hostname outside configured zone")
         zones = self.call("GET", "/zones", params={"name": zone})
@@ -46,9 +52,12 @@ class Cloudflare:
         existing = self.call("GET", path, params={"name": name, "type": kind})
         if len(existing) > 1:
             raise ValueError("Multiple matching records; refusing update")
+        ttl = record.get("ttl", 60)
+        if ttl not in (0, 1) and not 60 <= ttl <= 86400:
+            raise ValueError("TTL must be 0 (automatic) or 60–86400 seconds")
         desired = {"name": name, "type": kind, "content": ip,
-                   "proxied": record["proxied"],
-                   "ttl": 1 if record["proxied"] else record["ttl"]}
+                   "proxied": record.get("proxied", False),
+                   "ttl": 1 if record.get("proxied", False) or ttl == 0 else ttl}
         if existing:
             current = existing[0]
             if current["name"] != name or current["type"] != kind:
@@ -79,10 +88,15 @@ def certificate(options):
            "--config-dir", str(root / "config"), "--work-dir", str(root / "work"),
            "--logs-dir", str(root / "logs"), "--cert-name", "homeassistant",
            "--keep-until-expiring"]
+    algorithm = options.get("key_algorithm", "ecdsa")
+    cmd.extend(["--key-type", algorithm])
+    cmd.extend(["--elliptic-curve", "secp384r1"] if algorithm == "ecdsa" else ["--rsa-key-size", "3072"])
     if staging:
         cmd.append("--staging")
     for domain in domains:
         cmd.extend(["-d", domain])
+    if options.get("acme_verbose", False):
+        cmd.append("--verbose")
     subprocess.run(cmd, check=True, timeout=900)
     source = root / "config/live/homeassistant"
     # Never overwrite production files with untrusted staging certificates.
@@ -97,11 +111,23 @@ def certificate(options):
 
 def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    handler = RotatingFileHandler("/data/application.log", maxBytes=1048576, backupCount=3)
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    logging.getLogger().addHandler(handler)
     options = json.loads(Path("/data/options.json").read_text())
     if not options["api_token"] and (options["ddns_enabled"] or options["acme_enabled"]):
         raise SystemExit("Cloudflare API token required")
     client = Cloudflare(options["api_token"])
-    next_cert = 0
+    def acme_loop():
+        while True:
+            try:
+                certificate(options)
+                time.sleep(86400)
+            except Exception as exc:
+                LOG.error("Certificate operation failed (%s)", type(exc).__name__)
+                time.sleep(3600)
+    if options["acme_enabled"]:
+        threading.Thread(target=acme_loop, daemon=True).start()
     while True:
         if options["ddns_enabled"]:
             ips = {}
@@ -113,14 +139,7 @@ def main():
                     changed = client.update(record, ips[kind])
                     LOG.info("%s %s", record["hostname"], "updated" if changed else "unchanged")
                 except Exception as exc:
-                    LOG.error("DNS update failed for %s (%s)", record["hostname"], type(exc).__name__)
-        if options["acme_enabled"] and time.monotonic() >= next_cert:
-            try:
-                certificate(options)
-                next_cert = time.monotonic() + 86400
-            except Exception as exc:
-                LOG.error("Certificate operation failed (%s)", type(exc).__name__)
-                next_cert = time.monotonic() + 3600
+                    LOG.error("DNS update failed for %s: %s", record["hostname"], str(exc) if isinstance(exc, ValueError) else type(exc).__name__)
         time.sleep(max(60, options["interval"]))
 
 if __name__ == "__main__":

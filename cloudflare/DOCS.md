@@ -8,10 +8,10 @@ ddns_enabled: true
 interval: 300
 records:
   - zone: example.com
-    hostname: home.example.com
+    hostname: home
     type: A
     proxied: false
-    ttl: 300
+    ttl: 60
 acme_enabled: true
 email: admin@example.com
 domains:
@@ -24,4 +24,6 @@ Add an AAAA entry only if the add-on has usable public IPv6 connectivity. The de
 
 Staging certificates are untrusted and saved under /ssl/cloudflare/staging/. After successful validation, set staging to false. Production certificates are saved under /ssl/cloudflare/production/. Configure Home Assistant or your reverse proxy to use those files and reload it after renewal. Automatic reload is not implemented.
 
-ACME account data persists under /data/acme. Back up add-on data securely. The initial implementation supports one certificate containing multiple names. DDNS checks may be delayed during certificate issuance. No inbound ports are needed for DNS validation.
+ACME account data persists under /data/acme. Back up add-on data securely. The initial implementation supports one certificate containing multiple names. DDNS and certificate checks run independently. No inbound ports are needed for DNS validation.
+
+Short hostnames, full names and @ (zone apex) are accepted. Omit TTL for 60 seconds; 0 or 1 selects automatic TTL. Omit proxied for DNS-only. Use key_algorithm: ecdsa (P-384) or rsa (3072 bits). acme_verbose enables additional Certbot console output. Application logs persist in /data/application.log; detailed Certbot logs persist in /data/acme/{staging,production}/logs/letsencrypt.log. These paths are inside the add-on container; a separate Ingress log viewer is not yet implemented. The normal HA Log tab displays both services. Never share raw debug logs without reviewing for secrets.

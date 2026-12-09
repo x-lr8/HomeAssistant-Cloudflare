@@ -25,6 +25,21 @@ class DNS(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.client.update(self.record, "8.8.8.8")
 
+    def test_short_name_default_ttl(self):
+        self.record["hostname"] = "home"
+        del self.record["ttl"]
+        self.client.call = Mock(side_effect=[[{"id":"z","name":"example.com"}], [], {}])
+        self.client.update(self.record, "8.8.8.8")
+        self.assertEqual(self.client.call.call_args.kwargs["json"]["name"], "home.example.com")
+        self.assertEqual(self.client.call.call_args.kwargs["json"]["ttl"], 60)
+
+    def test_apex_auto_ttl(self):
+        self.record.update(hostname="@", ttl=0)
+        self.client.call = Mock(side_effect=[[{"id":"z","name":"example.com"}], [], {}])
+        self.client.update(self.record, "8.8.8.8")
+        self.assertEqual(self.client.call.call_args.kwargs["json"]["name"], "example.com")
+        self.assertEqual(self.client.call.call_args.kwargs["json"]["ttl"], 1)
+
     def test_outside_zone(self):
         self.record["hostname"] = "other.com"
         self.client.call = Mock()

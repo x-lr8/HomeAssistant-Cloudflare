@@ -7,7 +7,7 @@
 
 Keep your Cloudflare DNS records synchronized with your home internet connection and obtain trusted Let's Encrypt certificates without opening inbound ports for validation.
 
-> **Early development:** v0.1.0 is an experimental initial implementation. Live Home Assistant and Cloudflare testing is pending.
+> **Early development:** v0.2.0 is experimental. Home Assistant installation and staging certificate issuance were verified on v0.1.0; DDNS fixes and this revision await live testing.
 
 ## Features
 
