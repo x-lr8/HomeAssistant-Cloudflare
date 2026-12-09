@@ -1,3 +1,7 @@
+# 0.3.2
+
+Responsive dashboard cards, formatted certificate and DNS fields, local timestamps, selected diagnostic tabs, log severity colors, pause/refresh/copy and follow-latest controls, and queued-check feedback. No DDNS or ACME worker changes.
+
 # 0.3.1
 
 Fix dashboard JavaScript escaping by serving a standalone script; add JavaScript syntax validation to CI.
