@@ -1,0 +1,127 @@
+import ipaddress
+import json
+import logging
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import time
+import requests
+
+LOG = logging.getLogger("cloudflare")
+BASE = "https://api.cloudflare.com/client/v4"
+
+def public_ip(kind):
+    url = {"A": "https://api.ipify.org", "AAAA": "https://api6.ipify.org"}[kind]
+    response = requests.get(url, timeout=15)
+    response.raise_for_status()
+    ip = ipaddress.ip_address(response.text.strip())
+    if ip.version != (4 if kind == "A" else 6) or not ip.is_global:
+        raise ValueError("Invalid public IP")
+    return str(ip)
+
+class Cloudflare:
+    def __init__(self, token):
+        self.session = requests.Session()
+        self.session.headers["Authorization"] = "Bearer " + token
+
+    def call(self, method, path, **kwargs):
+        response = self.session.request(method, BASE + path, timeout=20, **kwargs)
+        response.raise_for_status()
+        data = response.json()
+        if not data.get("success"):
+            raise RuntimeError("Cloudflare API rejected request")
+        return data["result"]
+
+    def update(self, record, ip):
+        zone = record["zone"].lower().rstrip(".")
+        name = record["hostname"].lower().rstrip(".")
+        if name != zone and not name.endswith("." + zone):
+            raise ValueError("Hostname outside configured zone")
+        zones = self.call("GET", "/zones", params={"name": zone})
+        if len(zones) != 1 or zones[0]["name"] != zone:
+            raise ValueError("Zone not uniquely identified")
+        path = "/zones/" + zones[0]["id"] + "/dns_records"
+        kind = record["type"]
+        existing = self.call("GET", path, params={"name": name, "type": kind})
+        if len(existing) > 1:
+            raise ValueError("Multiple matching records; refusing update")
+        desired = {"name": name, "type": kind, "content": ip,
+                   "proxied": record["proxied"],
+                   "ttl": 1 if record["proxied"] else record["ttl"]}
+        if existing:
+            current = existing[0]
+            if current["name"] != name or current["type"] != kind:
+                raise ValueError("Unexpected DNS record")
+            if all(current.get(k) == v for k, v in desired.items()):
+                return False
+            self.call("PATCH", path + "/" + current["id"], json=desired)
+        else:
+            self.call("POST", path, json=desired)
+        return True
+
+def certificate(options):
+    staging = options["staging"]
+    mode = "staging" if staging else "production"
+    root = Path("/data/acme") / mode
+    root.mkdir(parents=True, exist_ok=True)
+    credentials = root / "cloudflare.ini"
+    fd = os.open(credentials, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as handle:
+        handle.write("dns_cloudflare_api_token = " + options["api_token"] + "\n")
+    domains = options["domains"]
+    if not domains or not options["email"]:
+        raise ValueError("Certificate domains and email required")
+    cmd = ["certbot", "certonly", "--non-interactive", "--agree-tos",
+           "--email", options["email"], "--dns-cloudflare",
+           "--dns-cloudflare-credentials", str(credentials),
+           "--dns-cloudflare-propagation-seconds", "60",
+           "--config-dir", str(root / "config"), "--work-dir", str(root / "work"),
+           "--logs-dir", str(root / "logs"), "--cert-name", "homeassistant",
+           "--keep-until-expiring"]
+    if staging:
+        cmd.append("--staging")
+    for domain in domains:
+        cmd.extend(["-d", domain])
+    subprocess.run(cmd, check=True, timeout=900)
+    source = root / "config/live/homeassistant"
+    # Never overwrite production files with untrusted staging certificates.
+    target = Path("/ssl/cloudflare") / mode
+    target.mkdir(parents=True, exist_ok=True)
+    for name in ("fullchain.pem", "privkey.pem"):
+        temp = target / (name + ".tmp")
+        shutil.copyfile(source / name, temp)
+        temp.chmod(0o600 if name == "privkey.pem" else 0o644)
+        os.replace(temp, target / name)
+    LOG.info("Certificate files available in %s", target)
+
+def main():
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    options = json.loads(Path("/data/options.json").read_text())
+    if not options["api_token"] and (options["ddns_enabled"] or options["acme_enabled"]):
+        raise SystemExit("Cloudflare API token required")
+    client = Cloudflare(options["api_token"])
+    next_cert = 0
+    while True:
+        if options["ddns_enabled"]:
+            ips = {}
+            for record in options["records"]:
+                try:
+                    kind = record["type"]
+                    if kind not in ips:
+                        ips[kind] = public_ip(kind)
+                    changed = client.update(record, ips[kind])
+                    LOG.info("%s %s", record["hostname"], "updated" if changed else "unchanged")
+                except Exception as exc:
+                    LOG.error("DNS update failed for %s (%s)", record["hostname"], type(exc).__name__)
+        if options["acme_enabled"] and time.monotonic() >= next_cert:
+            try:
+                certificate(options)
+                next_cert = time.monotonic() + 86400
+            except Exception as exc:
+                LOG.error("Certificate operation failed (%s)", type(exc).__name__)
+                next_cert = time.monotonic() + 3600
+        time.sleep(max(60, options["interval"]))
+
+if __name__ == "__main__":
+    main()

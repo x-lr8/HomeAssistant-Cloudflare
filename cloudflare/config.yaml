@@ -1,0 +1,37 @@
+name: Cloudflare DDNS & Let's Encrypt
+version: "0.1.0"
+slug: cloudflare_ddns_acme
+description: Cloudflare dynamic DNS and DNS-01 certificates
+url: https://github.com/x-lr8/HomeAssistant-Cloudflare
+arch:
+  - amd64
+  - aarch64
+startup: services
+boot: auto
+init: false
+map:
+  - ssl:rw
+options:
+  api_token: ""
+  ddns_enabled: false
+  interval: 300
+  records: []
+  acme_enabled: false
+  email: ""
+  domains: []
+  staging: true
+schema:
+  api_token: password
+  ddns_enabled: bool
+  interval: int(60,86400)
+  records:
+    - zone: str
+      hostname: str
+      type: list(A|AAAA)
+      proxied: bool
+      ttl: int(1,86400)
+  acme_enabled: bool
+  email: str
+  domains:
+    - str
+  staging: bool
