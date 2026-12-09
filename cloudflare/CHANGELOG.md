@@ -1,3 +1,7 @@
+# 0.3.5
+
+Display log timestamps on their own line, followed by severity and message. Preserve raw clipboard text, optional wrapping and scrolling.
+
 # 0.3.4
 
 Disable log word wrapping by default, add optional Word wrap control, horizontal and vertical scrolling, keyboard focus and preserve horizontal scroll position during refresh.

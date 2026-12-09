@@ -30,7 +30,7 @@ function renderLog(){
   if(match){
    const [,stamp,level,rest]=match;
    const acme=tab==='acme_log'?rest.match(/^([\w.]+):(.*)$/):null;
-   entry.append(node('span',stamp,'log-time'),node('span',' '+level+' ','log-level log-'+level.toLowerCase()));
+   entry.append(node('span',stamp,'log-time'),document.createTextNode('\n'),node('span',level+' ','log-level log-'+level.toLowerCase()));
    if(acme){entry.append(node('span',acme[1]+': ','log-source'),node('span',acme[2]));}
    else entry.append(node('span',rest));
   }else entry.append(node('span',line));

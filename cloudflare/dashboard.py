@@ -99,7 +99,7 @@ def start(options):
                 self.reply(Path("/app/dashboard.js").read_bytes(), "application/javascript; charset=utf-8")
             elif self.path == "/status":
                 with lock:
-                    data = {"version": "0.3.4", "mode": mode, "ddns_enabled": options["ddns_enabled"],
+                    data = {"version": "0.3.5", "mode": mode, "ddns_enabled": options["ddns_enabled"],
                             "acme_enabled": options["acme_enabled"], "records": list(records.values()),
                             "acme": dict(acme), "nonce": nonce}
                 data.update(certificate=certificate_info(mode), runtime=runtime(),
