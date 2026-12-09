@@ -1,3 +1,7 @@
+# 0.3.0
+
+Supervisor Ingress dashboard, DNS and certificate status, filtered ACME log viewer, application log viewer, runtime versions, actual certificate key inspection, queued manual checks and TLS 1.2 minimum for direct DDNS requests. DSA upstream warning remains under investigation.
+
 # 0.2.0
 
 Short hostnames and apex support, optional TTL and proxy settings, default 60-second TTL, independent ACME scheduling, explicit ECDSA P-384 or RSA 3072, persistent application logs and verbose ACME option. Updated dependencies and configuration labels. Separate Ingress log viewer pending.

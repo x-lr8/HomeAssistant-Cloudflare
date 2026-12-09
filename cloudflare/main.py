@@ -9,13 +9,29 @@ import time
 import threading
 from logging.handlers import RotatingFileHandler
 import requests
+import dashboard
+import ssl
+from requests.adapters import HTTPAdapter
+
+class TLSAdapter(HTTPAdapter):
+    def init_poolmanager(self, *args, **kwargs):
+        context = ssl.create_default_context()
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        kwargs['ssl_context'] = context
+        return super().init_poolmanager(*args, **kwargs)
+
+def secure_session():
+    session = requests.Session()
+    session.mount('https://', TLSAdapter())
+    return session
 
 LOG = logging.getLogger("cloudflare")
 BASE = "https://api.cloudflare.com/client/v4"
 
 def public_ip(kind):
     url = {"A": "https://api.ipify.org", "AAAA": "https://api6.ipify.org"}[kind]
-    response = requests.get(url, timeout=15)
+    with secure_session() as session:
+        response = session.get(url, timeout=15)
     response.raise_for_status()
     ip = ipaddress.ip_address(response.text.strip())
     if ip.version != (4 if kind == "A" else 6) or not ip.is_global:
@@ -24,7 +40,7 @@ def public_ip(kind):
 
 class Cloudflare:
     def __init__(self, token):
-        self.session = requests.Session()
+        self.session = secure_session()
         self.session.headers["Authorization"] = "Bearer " + token
 
     def call(self, method, path, **kwargs):
@@ -118,14 +134,21 @@ def main():
     if not options["api_token"] and (options["ddns_enabled"] or options["acme_enabled"]):
         raise SystemExit("Cloudflare API token required")
     client = Cloudflare(options["api_token"])
+    dashboard.start(options)
+    LOG.info("Runtime: %s", dashboard.runtime())
     def acme_loop():
         while True:
             try:
+                dashboard.set_acme('checking')
                 certificate(options)
-                time.sleep(86400)
+                dashboard.set_acme('success')
+                dashboard.acme_event.wait(86400)
+                dashboard.acme_event.clear()
             except Exception as exc:
                 LOG.error("Certificate operation failed (%s)", type(exc).__name__)
-                time.sleep(3600)
+                dashboard.set_acme('failed')
+                dashboard.acme_event.wait(3600)
+                dashboard.acme_event.clear()
     if options["acme_enabled"]:
         threading.Thread(target=acme_loop, daemon=True).start()
     while True:
@@ -137,10 +160,13 @@ def main():
                     if kind not in ips:
                         ips[kind] = public_ip(kind)
                     changed = client.update(record, ips[kind])
+                    dashboard.set_record(record, ips[kind], "updated" if changed else "unchanged")
                     LOG.info("%s %s", record["hostname"], "updated" if changed else "unchanged")
                 except Exception as exc:
+                    dashboard.set_record(record, None, "failed")
                     LOG.error("DNS update failed for %s: %s", record["hostname"], str(exc) if isinstance(exc, ValueError) else type(exc).__name__)
-        time.sleep(max(60, options["interval"]))
+        dashboard.dns_event.wait(max(60, options["interval"]))
+        dashboard.dns_event.clear()
 
 if __name__ == "__main__":
     main()

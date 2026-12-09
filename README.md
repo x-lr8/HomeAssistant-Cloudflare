@@ -7,7 +7,7 @@
 
 Keep your Cloudflare DNS records synchronized with your home internet connection and obtain trusted Let's Encrypt certificates without opening inbound ports for validation.
 
-> **Early development:** v0.2.0 is experimental. Home Assistant installation and staging certificate issuance were verified on v0.1.0; DDNS fixes and this revision await live testing.
+> **Early development:** v0.3.0 is experimental. Home Assistant installation and staging certificate issuance were verified on v0.1.0; DDNS updates and certificate persistence were verified on v0.2.0; the dashboard awaits live testing.
 
 ## Features
 
@@ -17,6 +17,8 @@ Keep your Cloudflare DNS records synchronized with your home internet connection
 - DNS-01 certificates, including wildcards, using Certbot's Cloudflare plugin.
 - Persistent ACME state and certificate renewal.
 - Independent DDNS and certificate switches.
+
+- Supervisor Ingress dashboard with status, logs and manual checks.
 
 ## Installation
 
