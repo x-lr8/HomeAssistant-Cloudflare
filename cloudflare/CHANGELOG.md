@@ -1,3 +1,7 @@
+# 0.3.1
+
+Fix dashboard JavaScript escaping by serving a standalone script; add JavaScript syntax validation to CI.
+
 # 0.3.0
 
 Supervisor Ingress dashboard, DNS and certificate status, filtered ACME log viewer, application log viewer, runtime versions, actual certificate key inspection, queued manual checks and TLS 1.2 minimum for direct DDNS requests. DSA upstream warning remains under investigation.

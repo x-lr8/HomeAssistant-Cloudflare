@@ -82,7 +82,7 @@ def start(options):
             self.send_header("Content-Type", content_type)
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'self'")
+            self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'")
             self.end_headers()
             self.wfile.write(body)
         def allowed(self):
@@ -95,9 +95,11 @@ def start(options):
                 return
             if self.path == "/":
                 self.reply(HTML.encode(), "text/html; charset=utf-8")
+            elif self.path == "/dashboard.js":
+                self.reply(Path("/app/dashboard.js").read_bytes(), "application/javascript; charset=utf-8")
             elif self.path == "/status":
                 with lock:
-                    data = {"version": "0.3.0", "mode": mode, "ddns_enabled": options["ddns_enabled"],
+                    data = {"version": "0.3.1", "mode": mode, "ddns_enabled": options["ddns_enabled"],
                             "acme_enabled": options["acme_enabled"], "records": list(records.values()),
                             "acme": dict(acme), "nonce": nonce}
                 data.update(certificate=certificate_info(mode), runtime=runtime(),
@@ -130,10 +132,4 @@ HTML = """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewp
 </style><h1>Cloudflare DDNS &amp; Let's Encrypt</h1><p id="summary">Loading...</p>
 <div class="grid"><section><h2>Dynamic DNS</h2><button id="dns">Check now</button><pre id="records"></pre></section><section><h2>Certificate</h2><button id="acme">Check renewal</button><pre id="cert"></pre></section></div>
 <section><button data-tab="application_log">Application log</button><button data-tab="acme_log">Let's Encrypt log</button><button data-tab="runtime">System</button><pre id="log"></pre></section><p id="message" role="status"></p>
-<script>
-let state={},tab='application_log';const el=id=>document.getElementById(id);
-function render(){el('log').textContent=typeof state[tab]==='string'?state[tab]:JSON.stringify(state[tab],null,2);}
-async function refresh(){try{const r=await fetch('./status',{cache:'no-store'});if(!r.ok)throw Error(r.status);state=await r.json();el('summary').textContent='Version '+state.version+' | '+state.mode;el('records').textContent=state.records.map(x=>x.hostname+' ('+x.zone+') '+x.type+' | '+(x.public_ip||'unknown')+' | '+x.status+' | '+x.checked).join('\n')||'No checks yet';el('cert').textContent=JSON.stringify({...state.acme,...state.certificate},null,2);el('dns').disabled=!state.ddns_enabled;el('acme').disabled=!state.acme_enabled;render();}catch(e){el('message').textContent='Status unavailable: '+e;}}
-async function check(path){try{const r=await fetch('./'+path,{method:'POST',headers:{'X-Check-Token':state.nonce}});el('message').textContent=r.ok?'Check queued; results will refresh automatically.':'Check unavailable';}catch(e){el('message').textContent='Request failed';}}
-document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render();});el('dns').onclick=()=>check('dns-check');el('acme').onclick=()=>check('acme-check');refresh();setInterval(refresh,5000);
-</script></html>"""
+<script src="./dashboard.js" defer></script></html>"""
