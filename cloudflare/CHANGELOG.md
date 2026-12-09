@@ -1,3 +1,7 @@
+# 0.4.0
+
+Optional Home Assistant REST sensors and persistent failure/expiry notifications. No MQTT required. Both options default off.
+
 # 0.3.8
 
 Replace log detail dropdown with themed segmented buttons. Add safe diagnostic events for routine checks, including elapsed time, exit status and nonempty certificate output checks.

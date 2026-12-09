@@ -1,5 +1,5 @@
 name: Cloudflare DDNS & Let's Encrypt
-version: "0.3.8"
+version: "0.4.0"
 slug: cloudflare_ddns_acme
 description: Cloudflare dynamic DNS and DNS-01 certificates
 url: https://github.com/x-lr8/HomeAssistant-Cloudflare
@@ -9,6 +9,7 @@ arch:
 startup: services
 boot: auto
 init: false
+homeassistant_api: true
 ingress: true
 ingress_port: 8099
 panel_icon: mdi:cloud-lock
@@ -26,6 +27,8 @@ options:
   staging: true
   key_algorithm: ecdsa
   acme_verbose: false
+  ha_sensors: false
+  ha_notifications: false
 schema:
   api_token: password
   ddns_enabled: bool
@@ -43,3 +46,5 @@ schema:
   staging: bool
   key_algorithm: list(ecdsa|rsa)
   acme_verbose: bool
+  ha_sensors: bool
+  ha_notifications: bool

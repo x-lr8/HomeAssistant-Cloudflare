@@ -10,6 +10,8 @@ import threading
 from logging.handlers import RotatingFileHandler
 import requests
 import dashboard
+from ha_publish import Publisher
+from datetime import datetime, timezone
 import ssl
 from requests.adapters import HTTPAdapter
 
@@ -184,6 +186,22 @@ def main():
         raise SystemExit("Cloudflare API token required")
     client = Cloudflare(options["api_token"])
     dashboard.start(options)
+    publisher = Publisher(options)
+    last_success = {}
+    def now():
+        return datetime.now(timezone.utc).isoformat()
+    def publish_acme(status):
+        checked = now()
+        if status == 'success':
+            last_success['acme'] = checked
+        mode = 'staging' if options['staging'] else 'production'
+        publisher.certificate(mode, status, dashboard.certificate_info(mode), checked, last_success.get('acme'))
+    def publish_record(record, ip, status):
+        checked = now()
+        key = (record['zone'], record['hostname'], record['type'])
+        if status != 'failed':
+            last_success[key] = checked
+        publisher.record(record, ip, status, checked, last_success.get(key))
     LOG.info("Runtime: %s", dashboard.runtime())
     def acme_loop():
         while True:
@@ -191,11 +209,13 @@ def main():
                 dashboard.set_acme('checking')
                 certificate(options)
                 dashboard.set_acme('success')
+                publish_acme('success')
                 dashboard.acme_event.wait(86400)
                 dashboard.acme_event.clear()
             except Exception as exc:
                 LOG.error("Certificate operation failed (%s)", type(exc).__name__)
                 dashboard.set_acme('failed')
+                publish_acme('failed')
                 dashboard.acme_event.wait(3600)
                 dashboard.acme_event.clear()
     if options["acme_enabled"]:
@@ -211,8 +231,10 @@ def main():
                     changed = client.update(record, ips[kind])
                     dashboard.set_record(record, ips[kind], "updated" if changed else "unchanged")
                     LOG.info("%s %s", record["hostname"], "updated" if changed else "unchanged")
+                    publish_record(record, ips[kind], "updated" if changed else "unchanged")
                 except Exception as exc:
                     dashboard.set_record(record, None, "failed")
+                    publish_record(record, None, "failed")
                     LOG.error("DNS update failed for %s: %s", record["hostname"], str(exc) if isinstance(exc, ValueError) else type(exc).__name__)
         dashboard.dns_event.wait(max(60, options["interval"]))
         dashboard.dns_event.clear()
