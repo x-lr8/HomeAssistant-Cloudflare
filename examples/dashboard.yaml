@@ -1,0 +1,147 @@
+title: Cloudflare
+views:
+  - title: Cloudflare
+    path: cloudflare
+    icon: mdi:cloud-lock
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: SSL Certificate
+            icon: mdi:certificate
+          - type: gauge
+            entity: sensor.cloudflare_ddns_acme_certificate_days
+            name: Certificate validity
+            min: 0
+            max: 90
+            needle: true
+            severity:
+              red: 0
+              yellow: 14
+              green: 30
+            grid_options:
+              columns: 12
+              rows: 4
+          - type: tile
+            entity: sensor.cloudflare_ddns_acme_certificate_status
+            name: Certificate status
+            icon: mdi:shield-check
+            color: green
+          - type: tile
+            entity: sensor.cloudflare_ddns_acme_certificate_expiry
+            name: Expiration
+            icon: mdi:calendar-clock
+          - type: entities
+            title: Certificate details
+            show_header_toggle: false
+            entities:
+              - type: attribute
+                entity: sensor.cloudflare_ddns_acme_certificate_status
+                attribute: mode
+                name: Environment
+                icon: mdi:server-security
+              - type: attribute
+                entity: sensor.cloudflare_ddns_acme_certificate_status
+                attribute: last_checked
+                name: Last checked
+                icon: mdi:clock-outline
+                format: datetime
+              - type: attribute
+                entity: sensor.cloudflare_ddns_acme_certificate_status
+                attribute: last_success
+                name: Last success
+                icon: mdi:check-circle-outline
+                format: datetime
+      - type: grid
+        cards:
+          - type: heading
+            heading: Dynamic DNS
+            icon: mdi:dns
+          - type: markdown
+            content: |
+              ### home.example.com
+
+              Public IPv4 address
+
+              # {{ states('sensor.cloudflare_ddns_acme_replace_record_ip') }}
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.cloudflare_ddns_acme_replace_record
+            name: DDNS status
+            icon: mdi:cloud-sync
+          - type: tile
+            entity: sensor.cloudflare_ddns_acme_replace_record_ip
+            name: Public IP
+            icon: mdi:ip-network
+          - type: entities
+            title: DNS record details
+            show_header_toggle: false
+            entities:
+              - type: attribute
+                entity: sensor.cloudflare_ddns_acme_replace_record
+                attribute: zone
+                name: DNS zone
+                icon: mdi:web
+              - type: attribute
+                entity: sensor.cloudflare_ddns_acme_replace_record
+                attribute: record_type
+                name: Record type
+                icon: mdi:dns-outline
+              - type: attribute
+                entity: sensor.cloudflare_ddns_acme_replace_record
+                attribute: last_checked
+                name: Last checked
+                icon: mdi:clock-outline
+                format: datetime
+              - type: attribute
+                entity: sensor.cloudflare_ddns_acme_replace_record
+                attribute: last_success
+                name: Last success
+                icon: mdi:check-circle-outline
+                format: datetime
+      - type: grid
+        cards:
+          - type: heading
+            heading: Service History
+            icon: mdi:chart-timeline-variant
+          - type: history-graph
+            title: Service check history
+            hours_to_show: 24
+            entities:
+              - entity: sensor.cloudflare_ddns_acme_certificate_status
+                name: Certificate
+              - entity: sensor.cloudflare_ddns_acme_replace_record
+                name: Dynamic DNS
+          - type: history-graph
+            title: Public IP history
+            hours_to_show: 168
+            entities:
+              - entity: sensor.cloudflare_ddns_acme_replace_record_ip
+                name: Public IPv4
+      - type: grid
+        cards:
+          - type: heading
+            heading: Certificate History
+            icon: mdi:chart-line
+          - type: history-graph
+            title: Certificate days remaining
+            hours_to_show: 720
+            entities:
+              - entity: sensor.cloudflare_ddns_acme_certificate_days
+                name: Days remaining
+          - type: conditional
+            conditions:
+              - condition: numeric_state
+                entity: sensor.cloudflare_ddns_acme_certificate_days
+                below: 15
+            card:
+              type: markdown
+              content: |
+                ## Certificate expiration warning
+
+                Your SSL certificate has **{{ states('sensor.cloudflare_ddns_acme_certificate_days') }} days** remaining.
+
+                Check the Cloudflare app logs.
