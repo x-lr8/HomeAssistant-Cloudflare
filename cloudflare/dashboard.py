@@ -12,8 +12,23 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.metadata import version, PackageNotFoundError
 from pathlib import Path
 
-dns_event = threading.Event()
-acme_event = threading.Event()
+class CheckEvent:
+    def __init__(self):
+        self.condition = threading.Condition()
+        self.pending = False
+
+    def set(self):
+        with self.condition:
+            self.pending = True
+            self.condition.notify_all()
+
+    def wait(self, timeout):
+        with self.condition:
+            self.condition.wait_for(lambda: self.pending, timeout)
+            self.pending = False
+
+dns_event = CheckEvent()
+acme_event = CheckEvent()
 lock = threading.Lock()
 records = {}
 acme = {}
@@ -111,7 +126,7 @@ def safe_console_line(line, token):
 def console_tail(root, token, detailed=False):
     path = root / "logs" / "console.log"
     if not path.exists():
-        return tail(root / "logs" / "letsencrypt.log", token)
+        return "No sanitized console log available yet."
     content = tail(path, token)
     if detailed:
         return content
@@ -144,7 +159,7 @@ def start(options):
                 self.reply(Path("/app/dashboard.js").read_bytes(), "application/javascript; charset=utf-8")
             elif self.path == "/status":
                 with lock:
-                    data = {"version": "0.4.0", "mode": mode, "ddns_enabled": options["ddns_enabled"],
+                    data = {"version": "0.4.1", "mode": mode, "ddns_enabled": options["ddns_enabled"],
                             "acme_enabled": options["acme_enabled"], "records": list(records.values()),
                             "acme": dict(acme), "nonce": nonce}
                 data.update(certificate=certificate_info(mode), runtime=runtime(),

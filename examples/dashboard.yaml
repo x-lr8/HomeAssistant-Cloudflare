@@ -61,7 +61,7 @@ views:
             icon: mdi:dns
           - type: markdown
             content: |
-              ### home.example.com
+              ### ha.example.com
 
               Public IPv4 address
 

@@ -22,7 +22,7 @@ The record ID is generated from the zone, hostname and record type, with a hash 
 ## Install
 
 1. Open [dashboard.yaml](dashboard.yaml) and copy its contents into a text editor.
-2. Replace every occurrence of `sensor.cloudflare_ddns_acme_replace_record_ip` with your actual IP sensor ID, then replace every occurrence of `sensor.cloudflare_ddns_acme_replace_record` with your DNS status sensor ID. Replace `home.example.com` with your hostname and adjust the IPv4 label for AAAA records.
+2. Replace every occurrence of `sensor.cloudflare_ddns_acme_replace_record_ip` with your actual IP sensor ID, then replace every occurrence of `sensor.cloudflare_ddns_acme_replace_record` with your DNS status sensor ID. Replace `ha.example.com` with your hostname and adjust the IPv4 label for AAAA records.
 3. In Home Assistant go to **Settings → Dashboards → Add dashboard**. Create a dashboard from scratch named Cloudflare and optionally show it in the sidebar.
 4. Open that dashboard, enter edit mode, and choose **Raw configuration editor** from the three-dot menu.
 5. Replace the configuration with your edited YAML and save.

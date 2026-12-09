@@ -1,3 +1,7 @@
+# 0.4.1
+
+Secure key and credential permissions, sanitize console output, improve shutdown and manual check synchronization, validate TTL at startup, report Cloudflare error codes and verify certificate/key matching before export.
+
 # 0.4.0
 
 Optional Home Assistant REST sensors and persistent failure/expiry notifications. No MQTT required. Both options default off.

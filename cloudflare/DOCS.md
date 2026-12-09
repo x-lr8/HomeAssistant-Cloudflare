@@ -8,7 +8,7 @@ ddns_enabled: true
 interval: 300
 records:
   - zone: example.com
-    hostname: home
+    hostname: ha
     type: A
     proxied: false
     ttl: 60

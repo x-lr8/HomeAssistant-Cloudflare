@@ -4,6 +4,8 @@ import logging
 import os
 from pathlib import Path
 import shutil
+import tempfile
+import signal
 import subprocess
 import time
 import threading
@@ -29,6 +31,28 @@ def secure_session():
 
 LOG = logging.getLogger("cloudflare")
 BASE = "https://api.cloudflare.com/client/v4"
+STOP = threading.Event()
+
+def validate_ttl(record):
+    ttl = record.get("ttl", 60)
+    if ttl not in (0, 1) and not 60 <= ttl <= 86400:
+        raise ValueError("TTL must be 0 or 1 (automatic), or 60–86400 seconds")
+    return ttl
+
+def secure_copy(source, target, mode):
+    fd, name = tempfile.mkstemp(dir=target.parent, prefix="." + target.name + ".")
+    try:
+        with os.fdopen(fd, "wb") as out:
+            os.fchmod(out.fileno(), mode)
+            with source.open("rb") as inp:
+                shutil.copyfileobj(inp, out)
+        os.replace(name, target)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+class CloudflareError(RuntimeError):
+    pass
+
 
 def public_ip(kind):
     url = {"A": "https://api.ipify.org", "AAAA": "https://api6.ipify.org"}[kind]
@@ -47,10 +71,13 @@ class Cloudflare:
 
     def call(self, method, path, **kwargs):
         response = self.session.request(method, BASE + path, timeout=20, **kwargs)
-        response.raise_for_status()
-        data = response.json()
-        if not data.get("success"):
-            raise RuntimeError("Cloudflare API rejected request")
+        try:
+            data = response.json()
+        except ValueError:
+            raise CloudflareError(f"Cloudflare HTTP {response.status_code}") from None
+        if not response.ok or not data.get("success"):
+            codes = [str(e["code"]) for e in data.get("errors", []) if isinstance(e, dict) and isinstance(e.get("code"), int)]
+            raise CloudflareError("Cloudflare HTTP %s; error codes: %s" % (response.status_code, ", ".join(codes) or "unknown"))
         return data["result"]
 
     def update(self, record, ip):
@@ -70,9 +97,7 @@ class Cloudflare:
         existing = self.call("GET", path, params={"name": name, "type": kind})
         if len(existing) > 1:
             raise ValueError("Multiple matching records; refusing update")
-        ttl = record.get("ttl", 60)
-        if ttl not in (0, 1) and not 60 <= ttl <= 86400:
-            raise ValueError("TTL must be 0 (automatic) or 60–86400 seconds")
+        ttl = validate_ttl(record)
         desired = {"name": name, "type": kind, "content": ip,
                    "proxied": record.get("proxied", False),
                    "ttl": 1 if record.get("proxied", False) or ttl == 0 else ttl}
@@ -93,8 +118,10 @@ def certificate(options):
     root = Path("/data/acme") / mode
     root.mkdir(parents=True, exist_ok=True)
     credentials = root / "cloudflare.ini"
-    fd = os.open(credentials, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    fd = os.open(credentials, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "w") as handle:
+        os.fchmod(handle.fileno(), 0o600)
+        handle.truncate(0)
         handle.write("dns_cloudflare_api_token = " + options["api_token"] + "\n")
     domains = options["domains"]
     if not domains or not options["email"]:
@@ -134,15 +161,32 @@ def certificate(options):
                               text=True, errors="replace", bufsize=1) as proc:
             def drain():
                 for line in proc.stdout:
-                    print(line, end="", flush=True)
-                    safe = dashboard.safe_console_line(line, options["api_token"])
-                    if safe:
-                        level, message = safe
-                        console.log(getattr(logging, level), message)
+                    try:
+                        safe = dashboard.safe_console_line(line, options["api_token"])
+                        if safe:
+                            level, message = safe
+                            console.log(getattr(logging, level), message)
+                            LOG.log(getattr(logging, level), "%s", message)
+                    except Exception:
+                        # Continue draining even if a diagnostic sink fails.
+                        continue
             reader = threading.Thread(target=drain, daemon=True)
             reader.start()
             try:
-                code = proc.wait(timeout=900)
+                deadline = time.monotonic() + 900
+                while proc.poll() is None:
+                    if STOP.wait(0.25):
+                        proc.terminate()
+                        try:
+                            proc.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            proc.kill()
+                            proc.wait()
+                        reader.join(timeout=5)
+                        raise InterruptedError("Shutdown requested")
+                    if time.monotonic() >= deadline:
+                        raise subprocess.TimeoutExpired(cmd, 900)
+                code = proc.returncode
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait()
@@ -169,11 +213,14 @@ def certificate(options):
     # Never overwrite production files with untrusted staging certificates.
     target = Path("/ssl/cloudflare") / mode
     target.mkdir(parents=True, exist_ok=True)
+    from cryptography import x509
+    from cryptography.hazmat.primitives.serialization import load_pem_private_key, Encoding, PublicFormat
+    cert = x509.load_pem_x509_certificate((source / "fullchain.pem").read_bytes())
+    key = load_pem_private_key((source / "privkey.pem").read_bytes(), password=None)
+    if cert.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo) != key.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo):
+        raise ValueError("Certificate and private key do not match")
     for name in ("fullchain.pem", "privkey.pem"):
-        temp = target / (name + ".tmp")
-        shutil.copyfile(source / name, temp)
-        temp.chmod(0o600 if name == "privkey.pem" else 0o644)
-        os.replace(temp, target / name)
+        secure_copy(source / name, target / name, 0o600 if name == "privkey.pem" else 0o644)
     LOG.info("Certificate files available in %s", target)
 
 def main():
@@ -184,6 +231,14 @@ def main():
     options = json.loads(Path("/data/options.json").read_text())
     if not options["api_token"] and (options["ddns_enabled"] or options["acme_enabled"]):
         raise SystemExit("Cloudflare API token required")
+    for record in options["records"] if options["ddns_enabled"] else []:
+        validate_ttl(record)
+    def shutdown(*_):
+        STOP.set()
+        dashboard.dns_event.set()
+        dashboard.acme_event.set()
+    signal.signal(signal.SIGTERM, shutdown)
+    signal.signal(signal.SIGINT, shutdown)
     client = Cloudflare(options["api_token"])
     dashboard.start(options)
     publisher = Publisher(options)
@@ -204,26 +259,26 @@ def main():
         publisher.record(record, ip, status, checked, last_success.get(key))
     LOG.info("Runtime: %s", dashboard.runtime())
     def acme_loop():
-        while True:
+        while not STOP.is_set():
             try:
                 dashboard.set_acme('checking')
                 certificate(options)
                 dashboard.set_acme('success')
                 publish_acme('success')
                 dashboard.acme_event.wait(86400)
-                dashboard.acme_event.clear()
             except Exception as exc:
                 LOG.error("Certificate operation failed (%s)", type(exc).__name__)
                 dashboard.set_acme('failed')
                 publish_acme('failed')
                 dashboard.acme_event.wait(3600)
-                dashboard.acme_event.clear()
     if options["acme_enabled"]:
-        threading.Thread(target=acme_loop, daemon=True).start()
-    while True:
+        threading.Thread(target=acme_loop).start()
+    while not STOP.is_set():
         if options["ddns_enabled"]:
             ips = {}
             for record in options["records"]:
+                if STOP.is_set():
+                    break
                 try:
                     kind = record["type"]
                     if kind not in ips:
@@ -235,9 +290,8 @@ def main():
                 except Exception as exc:
                     dashboard.set_record(record, None, "failed")
                     publish_record(record, None, "failed")
-                    LOG.error("DNS update failed for %s: %s", record["hostname"], str(exc) if isinstance(exc, ValueError) else type(exc).__name__)
+                    LOG.error("DNS update failed for %s: %s", record["hostname"], str(exc) if isinstance(exc, (ValueError, CloudflareError)) else type(exc).__name__)
         dashboard.dns_event.wait(max(60, options["interval"]))
-        dashboard.dns_event.clear()
 
 if __name__ == "__main__":
     main()
