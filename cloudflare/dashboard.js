@@ -24,7 +24,18 @@ function renderLog(){
  document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===tab)));
  if(isSystem){el('system').replaceChildren();fields(el('system'),Object.entries(state.runtime||{}));return;}
  const log=el('log'),old=log.scrollTop;log.replaceChildren();
- for(const line of (state[tab]||'No log available yet.').split('\n')){log.append(node('span',line+'\n',/\bERROR\b/i.test(line)?'log-error':/\bWARN(?:ING)?\b/i.test(line)?'log-warn':/\bINFO\b/i.test(line)?'log-info':''));}
+ for(const line of (state[tab]||'No log available yet.').split('\n')){
+  const match=line.match(/^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:[,.]\d+)?)(?:\s+|:)(DEBUG|INFO|WARNING|WARN|ERROR|CRITICAL)(?:\s+|:)(.*)$/);
+  const entry=node('span','','log-entry');
+  if(match){
+   const [,stamp,level,rest]=match;
+   const acme=tab==='acme_log'?rest.match(/^([\w.]+):(.*)$/):null;
+   entry.append(node('span',stamp,'log-time'),node('span',' '+level+' ','log-level log-'+level.toLowerCase()));
+   if(acme){entry.append(node('span',acme[1]+': ','log-source'),node('span',acme[2]));}
+   else entry.append(node('span',rest));
+  }else entry.append(node('span',line));
+  log.append(entry,document.createTextNode('\n'));
+ }
  log.scrollTop=el('follow').checked?log.scrollHeight:old;
 }
 async function refresh(force=false){if(busy)return;busy=true;try{const r=await fetch('./status',{cache:'no-store'});if(!r.ok)throw Error(r.status);const next=await r.json();if(paused&&!force){next.application_log=state.application_log;next.acme_log=state.acme_log;}state=next;renderStatus();if(!paused||force||tab==='runtime')renderLog();el('refreshstate').textContent=paused?'Logs paused':'Auto refresh · 5s';}catch(e){el('message').textContent='Status unavailable: '+e;}finally{busy=false;}}

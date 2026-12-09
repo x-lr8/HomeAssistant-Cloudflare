@@ -1,3 +1,7 @@
+# 0.3.3
+
+Color individual log fields instead of entire lines. Distinguish timestamps, severity, Certbot logger names and message text; preserve unmatched lines and raw clipboard contents.
+
 # 0.3.2
 
 Responsive dashboard cards, formatted certificate and DNS fields, local timestamps, selected diagnostic tabs, log severity colors, pause/refresh/copy and follow-latest controls, and queued-check feedback. No DDNS or ACME worker changes.
