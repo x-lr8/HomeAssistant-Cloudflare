@@ -1,5 +1,5 @@
 name: Cloudflare DDNS & Let's Encrypt
-version: "0.3.5"
+version: "0.3.6"
 slug: cloudflare_ddns_acme
 description: Cloudflare dynamic DNS and DNS-01 certificates
 url: https://github.com/x-lr8/HomeAssistant-Cloudflare

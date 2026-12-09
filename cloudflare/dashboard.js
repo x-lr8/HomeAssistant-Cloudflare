@@ -34,7 +34,7 @@ function renderLog(){
    if(acme){entry.append(node('span',acme[1]+': ','log-source'),node('span',acme[2]));}
    else entry.append(node('span',rest));
   }else entry.append(node('span',line));
-  log.append(entry,document.createTextNode('\n'));
+  log.append(entry,document.createTextNode('\n'+(match?'\n':'')));
  }
  log.scrollTop=el('follow').checked?log.scrollHeight:old;log.scrollLeft=left;
 }

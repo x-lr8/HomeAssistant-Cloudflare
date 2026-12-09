@@ -1,3 +1,7 @@
+# 0.3.6
+
+Add visual separation between timestamped log entries in both wrapping modes. Raw copied logs remain unchanged.
+
 # 0.3.5
 
 Display log timestamps on their own line, followed by severity and message. Preserve raw clipboard text, optional wrapping and scrolling.
