@@ -18,7 +18,8 @@ function renderStatus(){
  fields(c,[['Expires',v.expires?local(v.expires):'—'],['Algorithm',v.algorithm==='ECDSA secp384r1'?'ECDSA P-384':v.algorithm],['Key size',v.bits?v.bits+' bits':'—'],['Last checked',local(a.checked)],['Check status',a.status||'Waiting']]);
  el('dns').disabled=!state.ddns_enabled;el('acme').disabled=!state.acme_enabled;
 }
-const logKey=()=>tab==='acme_log'&&el('detail').value==='detailed'?'acme_detailed':tab;
+let detail='standard';
+const logKey=()=>tab==='acme_log'&&detail==='detailed'?'acme_detailed':tab;
 function renderLog(){
  el('detailcontrols').hidden=tab!=='acme_log';
  const isSystem=tab==='runtime';el('log').hidden=isSystem;el('system').hidden=!isSystem;el('followlabel').hidden=isSystem;el('wraplabel').hidden=isSystem;
@@ -48,5 +49,5 @@ el('pause').onclick=()=>{paused=!paused;el('pause').textContent=paused?'Resume':
 el('refresh').onclick=()=>refresh(true);
 el('copy').onclick=async()=>{try{await navigator.clipboard.writeText(typeof state[logKey()]==='string'?state[logKey()]:JSON.stringify(state[logKey()],null,2));el('message').textContent='Copied';}catch(e){el('message').textContent='Clipboard unavailable; select and copy the text manually.';}};
 el('wrap').onchange=()=>{el('log').classList.toggle('wrap',el('wrap').checked);};
-el('detail').onchange=renderLog;
+document.querySelectorAll('[data-detail]').forEach(b=>b.onclick=()=>{detail=b.dataset.detail;document.querySelectorAll('[data-detail]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.detail===detail)));renderLog();});
 refresh();setInterval(refresh,5000);

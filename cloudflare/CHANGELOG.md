@@ -1,3 +1,7 @@
+# 0.3.8
+
+Replace log detail dropdown with themed segmented buttons. Add safe diagnostic events for routine checks, including elapsed time, exit status and nonempty certificate output checks.
+
 # 0.3.7
 
 Capture sanitized Certbot console events in rotating per-environment logs. Add Standard and Detailed views with Cloudflare API method, endpoint category and response status. Preserve native console output and existing log controls.

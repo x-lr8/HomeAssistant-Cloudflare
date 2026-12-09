@@ -122,7 +122,11 @@ def certificate(options):
     output.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
     console.addHandler(output)
     try:
+        started = time.monotonic()
         console.info("Starting %s certificate check", mode)
+        console.debug("Certificate domains: %d; key algorithm: %s", len(domains), algorithm)
+        console.debug("DNS propagation wait: 60 seconds; process timeout: 900 seconds")
+        console.debug("Using existing certificate lineage if renewal is not due")
         # A reader thread drains output while the main thread enforces the timeout.
         with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               text=True, errors="replace", bufsize=1) as proc:
@@ -143,8 +147,15 @@ def certificate(options):
                 reader.join()
                 raise
             reader.join()
+            console.debug("Certbot exit status: %d; elapsed: %.2f seconds", code, time.monotonic() - started)
             if code:
                 raise subprocess.CalledProcessError(code, cmd)
+        source = root / "config/live/homeassistant"
+        for name in ("fullchain.pem", "privkey.pem"):
+            path = source / name
+            if not path.is_file() or path.stat().st_size == 0:
+                raise ValueError("Certificate output missing or empty")
+            console.debug("Verified %s exists and is nonempty (%d bytes)", name, path.stat().st_size)
         console.info("Certificate check completed successfully")
     except Exception as exc:
         console.error("Certificate check failed (%s)", type(exc).__name__)
