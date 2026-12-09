@@ -1,3 +1,7 @@
+# 0.3.4
+
+Disable log word wrapping by default, add optional Word wrap control, horizontal and vertical scrolling, keyboard focus and preserve horizontal scroll position during refresh.
+
 # 0.3.3
 
 Color individual log fields instead of entire lines. Distinguish timestamps, severity, Certbot logger names and message text; preserve unmatched lines and raw clipboard contents.
