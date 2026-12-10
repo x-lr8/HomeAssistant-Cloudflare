@@ -1,3 +1,7 @@
+# 0.4.3
+
+Add a Certificate Installation panel with copyable production certificate and key paths, staging warnings and HTTPS setup guidance.
+
 # 0.4.2
 
 Avoid false shutdown alerts, stop and join ACME worker on main-loop exit, allow 30 seconds for Certbot cleanup, log exit codes, improve TTL validation, derive dashboard version from manifest, and add lifecycle regression tests.

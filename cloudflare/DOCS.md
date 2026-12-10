@@ -38,3 +38,7 @@ Enable `ha_sensors` and/or `ha_notifications` in the app configuration. Sensors 
 ## Optional native Home Assistant dashboard
 
 See the [installation guide](https://github.com/x-lr8/HomeAssistant-Cloudflare/blob/main/examples/README.md) and [dashboard YAML](https://github.com/x-lr8/HomeAssistant-Cloudflare/blob/main/examples/dashboard.yaml) for a separate Lovelace dashboard using the optional sensors.
+
+## Installing the certificate in Home Assistant
+
+After successful production issuance, open the add-on Web UI and find Certificate Installation. Copy the SSL certificate and key paths into Settings → System → Network → SSL/TLS (where supported), or configure the equivalent HTTP settings. Leave peer certificate blank for ordinary HTTPS. Use a hostname covered by the certificate. Changing HTTPS settings may require restarting Home Assistant and updating its local URL; retain a recovery method. Reload the certificate consumer after renewal. The panel never displays private key contents and does not recommend staging certificates.

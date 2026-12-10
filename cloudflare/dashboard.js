@@ -16,6 +16,10 @@ function renderStatus(){
  if(v.days_remaining!==undefined)c.append(node('div',v.days_remaining+' days remaining','big '+(v.days_remaining<14?'warn':'good')));
  else c.append(node('p',v.status||'No certificate yet','muted'));
  fields(c,[['Expires',v.expires?local(v.expires):'—'],['Algorithm',v.algorithm==='ECDSA secp384r1'?'ECDSA P-384':v.algorithm],['Key size',v.bits?v.bits+' bits':'—'],['Last checked',local(a.checked)],['Check status',a.status||'Waiting']]);
+ const ready=state.mode==='production'&&Boolean(v.expires)&&v.days_remaining>=0;
+ el('install-paths').hidden=!ready;
+ el('install-note').textContent=state.mode==='staging'?'Staging certificates are not trusted. Switch to production and issue a certificate before configuring HTTPS.':ready?'Copy these paths into Home Assistant Settings → System → Network → SSL/TLS.':'No valid production certificate detected yet.';
+ if(ready){el('cert-path').value='/ssl/cloudflare/production/fullchain.pem';el('key-path').value='/ssl/cloudflare/production/privkey.pem';}
  el('dns').disabled=!state.ddns_enabled;el('acme').disabled=!state.acme_enabled;
 }
 let detail='standard';
@@ -50,4 +54,11 @@ el('refresh').onclick=()=>refresh(true);
 el('copy').onclick=async()=>{try{await navigator.clipboard.writeText(typeof state[logKey()]==='string'?state[logKey()]:JSON.stringify(state[logKey()],null,2));el('message').textContent='Copied';}catch(e){el('message').textContent='Clipboard unavailable; select and copy the text manually.';}};
 el('wrap').onchange=()=>{el('log').classList.toggle('wrap',el('wrap').checked);};
 document.querySelectorAll('[data-detail]').forEach(b=>b.onclick=()=>{detail=b.dataset.detail;document.querySelectorAll('[data-detail]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.detail===detail)));renderLog();});
+async function copyPath(id){
+ const input=el(id);
+ try{await navigator.clipboard.writeText(input.value);el('install-feedback').textContent='Path copied.';}
+ catch(e){input.focus();input.select();el('install-feedback').textContent='Clipboard unavailable; copy the selected path manually.';}
+}
+el('copy-cert').onclick=()=>copyPath('cert-path');
+el('copy-key').onclick=()=>copyPath('key-path');
 refresh();setInterval(refresh,5000);
